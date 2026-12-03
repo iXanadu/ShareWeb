@@ -48,10 +48,11 @@ ruff check .
 - Python: pyenv + pyenv-virtualenv, env `share-3.13`. Never `python -m venv`.
 - Database: PostgreSQL (local Homebrew 17) + asyncpg. Redis for cache/rate limits.
 - Production is WebOne: `/var/www/share.c52.com/prod`, unit `uvicorn_share_c52_prod`
-  on `127.0.0.1:8021`, public `https://share.c52.com`. There is no deploy script yet;
-  the working path is `git fetch` as `ixanadu` (the `share_user` deploy key cannot
-  fetch, SW-9), `git reset --hard origin/main` as `share_user`, `pip install -e .`
-  only when dependencies changed, then restart the unit and check `/health`.
+  on `127.0.0.1:8021`, public `https://share.c52.com`. Deploys go through site-ctl, from
+  branch `site-ctl-prod` on origin: merge `main` into it, then
+  `ssh webone 'sudo -n /usr/local/sbin/site-ctl share deploy <sha>'` (`status`, `logs`,
+  `restart`, `unit-apply --restart`, `deploy --rollback` also exist). The systemd unit source is
+  `deploy/systemd/uvicorn_share_c52_prod.service` on that branch. Never `git pull` in prod.
 - `robots.txt` is a route in `server/routers/serve.py` and serves `Allow: /` for the
   whole site. Do not re-narrow it: Share is agent-facing, and private `/s/` pages stay
   out of indexes through their `X-Robots-Tag: noindex` headers, which only take effect
