@@ -1,4 +1,7 @@
-"""No-password share links."""
+"""Public share links and password unlock."""
+
+import pytest
+import pytest_asyncio
 
 
 async def test_share_link_without_password(client, root_user):
@@ -24,6 +27,9 @@ async def test_share_link_without_password(client, root_user):
     anonymous = await client.get(f"/s/{token}/")
     assert anonymous.status_code == 200
     assert b"hi" in anonymous.content
+    unlock = await client.post(f"/s/{token}/unlock", data={"password": "unused-password"})
+    assert unlock.status_code == 401
+    assert "set-cookie" not in unlock.headers
     missing = await client.get("/s/notarealtokenvaluezzzz/")
     assert missing.status_code == 404
 
@@ -103,7 +109,82 @@ async def test_share_link_with_password(client, root_user):
     bad = await client.post(f"/s/{token}/unlock", data={"password": "nope-nope-00"})
     assert bad.status_code == 401
     ok = await client.post(f"/s/{token}/unlock", data={"password": password})
-    assert ok.status_code in {200, 303}
+    assert ok.status_code == 303
     opened = await client.get(f"/s/{token}/")
     assert opened.status_code == 200
     assert b"hi" in opened.content
+
+
+@pytest_asyncio.fixture
+async def locked_share(client, root_user):
+    from tests.test_artifacts import _post_hello
+
+    await _post_hello(client, root_user["headers"], name="locked")
+    client.cookies.set("share_s", root_user["session"])
+    created = await client.post("/api/v1/artifacts/locked/links", json={"password": True})
+    assert created.status_code == 201, created.text
+    link = created.json()
+    token = link["url"].rsplit("/", 1)[-1]
+    client.cookies.clear()
+    return token, link["password"]
+
+
+async def _deactivate_artifact(db_pool, state):
+    async with db_pool.acquire() as conn:
+        await conn.execute(
+            """
+            UPDATE artifact
+            SET trashed_at = CASE WHEN $1 = 'trashed' THEN now() END,
+                deleted_at = CASE WHEN $1 = 'deleted' THEN now() END
+            WHERE name = 'locked'
+            """,
+            state,
+        )
+
+
+async def _assert_unlock_matches_unknown(client, db_pool, token, password):
+    data = {"password": password}
+    unknown = await client.post("/s/notarealtokenvaluezzzz/unlock", data=data)
+    denied = await client.post(f"/s/{token}/unlock", data=data)
+    assert denied.status_code == unknown.status_code == 404
+    assert denied.content == unknown.content
+    assert sorted(
+        (name, value)
+        for name, value in denied.headers.multi_items()
+        if name != "x-share-request-id"
+    ) == sorted(
+        (name, value)
+        for name, value in unknown.headers.multi_items()
+        if name != "x-share-request-id"
+    )
+    assert "set-cookie" not in denied.headers
+    async with db_pool.acquire() as conn:
+        assert await conn.fetchval("SELECT count(*) FROM recipient_session") == 0
+
+
+@pytest.mark.parametrize("state", ["trashed", "deleted"])
+@pytest.mark.parametrize("correct_password", [True, False], ids=["correct", "wrong"])
+async def test_unlock_inactive_artifact_matches_unknown(
+    client, db_pool, locked_share, state, correct_password
+):
+    token, password = locked_share
+    await _deactivate_artifact(db_pool, state)
+    await _assert_unlock_matches_unknown(
+        client, db_pool, token, password if correct_password else "nope-nope-00"
+    )
+
+
+async def test_unlock_checks_artifact_again_when_issuing_session(
+    client, db_pool, locked_share, monkeypatch
+):
+    from server.services import sharing
+
+    token, password = locked_share
+    issue_session = sharing.issue_recipient_session
+
+    async def issue_after_trash(*args):
+        await _deactivate_artifact(db_pool, "trashed")
+        return await issue_session(*args)
+
+    monkeypatch.setattr(sharing, "issue_recipient_session", issue_after_trash)
+    await _assert_unlock_matches_unknown(client, db_pool, token, password)

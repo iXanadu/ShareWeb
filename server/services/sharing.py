@@ -228,23 +228,31 @@ def parse_recipient_cookie(value: str) -> str | None:
     return sid
 
 
-async def issue_recipient_session(link_id: str, expires_at, ip: str | None) -> tuple[str, str]:
+async def issue_recipient_session(link_id: str, expires_at, ip: str | None) -> tuple[str, str] | None:
     sid = prefixed("rcp")
     token_hash = hashlib.sha256(sid.encode()).digest()
     lifetime = datetime.now(UTC) + timedelta(hours=24)
     if expires_at and expires_at < lifetime:
         lifetime = expires_at
     async with acquire_connection() as conn:
-        await conn.execute(
+        # Serialize issuance with a trash or delete that overlaps password verification.
+        inserted = await conn.fetchval(
             """
             INSERT INTO recipient_session (id, share_link_id, token_hash, expires_at)
-            VALUES ($1,$2,$3,$4)
+            SELECT $1, sl.id, $3, $4
+            FROM share_link sl
+            JOIN artifact a ON a.id = sl.artifact_id
+            WHERE sl.id = $2 AND a.trashed_at IS NULL AND a.deleted_at IS NULL
+            FOR SHARE OF a
+            RETURNING id
             """,
             sid,
             link_id,
             token_hash,
             lifetime,
         )
+    if inserted is None:
+        return None
     return sid, f"{sid}.{_mac(sid)}"
 
 

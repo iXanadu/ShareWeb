@@ -33,14 +33,23 @@ async def unlock_share(token: str, request: Request, password: str = Form("")):
     async with acquire_connection() as conn:
         row = await sharing.resolve_token(conn, token)
     now = datetime.now(UTC)
-    if row is None or row["revoked_at"] or row["expires_at"] < now:
+    if (
+        row is None
+        or row["revoked_at"] is not None
+        or row["expires_at"] < now
+        or row["trashed_at"] is not None
+        or row["deleted_at"] is not None
+    ):
         return not_found_response()
     if not row["password_hash"] or not sharing.verify_link_password(row["password_hash"], password):
         html = sharing.password_gate_html(token, wrong=True)
         return Response(content=html, status_code=401, media_type="text/html; charset=utf-8")
-    _sid, cookie = await sharing.issue_recipient_session(
+    session = await sharing.issue_recipient_session(
         row["id"], row["expires_at"], request.client.host if request.client else None
     )
+    if session is None:
+        return not_found_response()
+    _sid, cookie = session
     response = RedirectResponse(url=f"/s/{token}/", status_code=303)
     host = get_settings().host
     response.set_cookie(
