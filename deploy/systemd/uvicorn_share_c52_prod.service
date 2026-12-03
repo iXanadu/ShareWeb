@@ -16,7 +16,7 @@ User=share_user
 Group=www-data
 WorkingDirectory=/var/www/share.c52.com/prod
 Environment=PATH=/usr/local/pyenv/versions/3.13.0/envs/share-3.13/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/local/pyenv/versions/3.13.0/envs/share-3.13/bin/uvicorn server.main:app --host 127.0.0.1 --port 8021 --workers 1
+ExecStart=/usr/local/pyenv/versions/3.13.0/envs/share-3.13/bin/uvicorn server.main:app --host 127.0.0.1 --port 8021 --workers 1 --timeout-graceful-shutdown 10
 # Required by site-ctl unit-apply (PRIV-1): the service can never gain privileges.
 NoNewPrivileges=yes
 Restart=always
