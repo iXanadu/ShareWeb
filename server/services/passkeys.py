@@ -23,7 +23,7 @@ from webauthn.helpers.structs import (
 
 from ..auth import Actor, _sha256
 from ..config import get_settings
-from ..db import get_pool
+from ..db import acquire_connection
 from ..errors import ShareError
 from ..ids import new_session_secret, prefixed
 
@@ -90,8 +90,7 @@ async def login_begin() -> dict:
 async def register_begin(actor: Actor) -> dict:
     if not actor.is_user or not actor.user_id:
         raise ShareError(401, "session_expired", "Sign in first.")
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         user = await conn.fetchrow("SELECT * FROM app_user WHERE id = $1", actor.user_id)
         existing = await conn.fetch(
             """
@@ -151,8 +150,7 @@ async def login_finish(credential: dict) -> tuple[dict, str]:
         cred_bytes = base64url_to_bytes(cred_id)
     except Exception as exc:
         raise ShareError(401, "invalid_credential", "That passkey is not registered here.") from exc
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         row = await conn.fetchrow(
             """
             SELECT p.*, u.email, u.handle, u.display_name, u.is_root, u.disabled_at
@@ -241,8 +239,7 @@ async def register_finish(actor: Actor, credential: dict, name: str) -> dict:
         ) from exc
     pky_id = prefixed("pky")
     label = (name or "").strip() or "Passkey"
-    pool = await get_pool()
-    async with pool.acquire() as conn, conn.transaction():
+    async with acquire_connection() as conn, conn.transaction():
         await conn.execute(
             """
             INSERT INTO passkey_credential (
@@ -277,8 +274,7 @@ async def register_finish(actor: Actor, credential: dict, name: str) -> dict:
 async def list_passkeys(actor: Actor) -> dict:
     if not actor.is_user or not actor.user_id:
         raise ShareError(401, "session_expired", "Sign in first.")
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         rows = await conn.fetch(
             """
             SELECT id, name, created_at, last_used_at, backup_state, transports

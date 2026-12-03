@@ -5,8 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from starlette.middleware.base import BaseHTTPMiddleware
+
+from .db import PoolAcquireTimeoutError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _NOT_FOUND_PATH = PROJECT_ROOT / "docs" / "specs" / "recipient" / "R4-not-found.html"
@@ -72,6 +74,18 @@ async def share_error_handler(request: Request, exc: ShareError) -> JSONResponse
             "X-Share-Api-Version": "1",
         },
     )
+
+
+async def pool_timeout_handler(request: Request, exc: PoolAcquireTimeoutError) -> Response:
+    message = "Service temporarily unavailable."
+    if request.url.path.startswith("/api/"):
+        response = await share_error_handler(
+            request, ShareError(503, "service_unavailable", message)
+        )
+    else:
+        response = PlainTextResponse(message, status_code=503)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 class RequestIdMiddleware(BaseHTTPMiddleware):

@@ -12,7 +12,7 @@ from typing import Any
 
 from ..auth import Actor, public_base_url
 from ..config import get_settings
-from ..db import get_pool
+from ..db import acquire_connection
 from ..errors import ShareError
 from ..ids import prefixed
 from ..names import generate_name
@@ -159,8 +159,7 @@ async def declare(actor: Actor, body: dict[str, Any], request_ip: str | None) ->
     name = body.get("name")
     name = generate_name() if not name else normalize_name(str(name))
 
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         existing = await conn.fetchrow(
             """
             SELECT id, trashed_at, deleted_at FROM artifact
@@ -309,8 +308,7 @@ async def declare(actor: Actor, body: dict[str, Any], request_ip: str | None) ->
 async def upload_file(sha: str, sid: str, exp: str, sig: str, data: bytes) -> dict:
     sha = sha.lower()
     verify_upload_sig(sha, sid, exp, sig)
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         session = await conn.fetchrow(
             "SELECT * FROM upload_session WHERE id = $1",
             sid,
@@ -365,8 +363,7 @@ async def upload_file(sha: str, sid: str, exp: str, sig: str, data: bytes) -> di
 async def commit(actor: Actor, name: str, version_id: str, request_ip: str | None) -> dict:
     actor.require_scope("artifacts:write")
     name = normalize_name(name)
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         async with conn.transaction():
             art = await conn.fetchrow(
                 """
@@ -560,9 +557,8 @@ WHERE a.user_id = $1 AND a.deleted_at IS NULL
 
 async def list_artifacts(actor: Actor, *, trashed: bool = False) -> dict:
     actor.require_scope("artifacts:read")
-    pool = await get_pool()
     clause = " AND a.trashed_at IS NOT NULL" if trashed else " AND a.trashed_at IS NULL"
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         rows = await conn.fetch(_LIST_SQL + clause + " ORDER BY a.updated_at DESC LIMIT 50", actor.user_id)
         items = []
         for row in rows:
@@ -579,8 +575,7 @@ async def list_artifacts(actor: Actor, *, trashed: bool = False) -> dict:
 async def get_artifact(actor: Actor, name: str) -> dict:
     actor.require_scope("artifacts:read")
     name = normalize_name(name)
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         row = await conn.fetchrow(
             _LIST_SQL + " AND a.name = $2 AND a.trashed_at IS NULL",
             actor.user_id,
@@ -597,8 +592,7 @@ async def get_artifact(actor: Actor, name: str) -> dict:
 
 async def trash(actor: Actor, name: str, *, purge: bool, request_ip: str | None) -> None:
     name = normalize_name(name)
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         art = await conn.fetchrow(
             "SELECT * FROM artifact WHERE user_id = $1 AND name = $2 AND deleted_at IS NULL",
             actor.user_id,
@@ -691,8 +685,7 @@ async def trash(actor: Actor, name: str, *, purge: bool, request_ip: str | None)
 async def restore(actor: Actor, name: str, request_ip: str | None) -> dict:
     actor.require_scope("artifacts:write")
     name = normalize_name(name)
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         art = await conn.fetchrow(
             """
             SELECT * FROM artifact
@@ -750,8 +743,7 @@ async def _live_version_id(conn, actor: Actor, name: str, version: str | None) -
 async def list_files(actor: Actor, name: str, version: str | None = None) -> dict:
     actor.require_scope("artifacts:read")
     name = normalize_name(name)
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         vid = await _live_version_id(conn, actor, name, version)
         rows = await conn.fetch(
             """
@@ -777,8 +769,7 @@ async def file_bytes(actor: Actor, name: str, path: str, version: str | None = N
     actor.require_scope("artifacts:read")
     name = normalize_name(name)
     norm = normalize_file_path(path)
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         vid = await _live_version_id(conn, actor, name, version)
         row = await conn.fetchrow(
             """

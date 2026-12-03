@@ -8,6 +8,7 @@ from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import FileResponse, RedirectResponse
 
 from ..config import get_settings
+from ..db import acquire_connection
 from ..errors import NOT_FOUND_HEADERS, not_found_response
 from ..services import sharing
 from ..services.authorize import PasswordRequired, authorize_request
@@ -29,7 +30,8 @@ async def robots() -> Response:
 
 @router.post("/s/{token}/unlock")
 async def unlock_share(token: str, request: Request, password: str = Form("")):
-    row = await sharing.resolve_token(token)
+    async with acquire_connection() as conn:
+        row = await sharing.resolve_token(conn, token)
     now = datetime.now(UTC)
     if row is None or row["revoked_at"] or row["expires_at"] < now:
         return not_found_response()

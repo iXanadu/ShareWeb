@@ -11,7 +11,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
 from ..auth import Actor, public_base_url
-from ..db import get_pool
+from ..db import acquire_connection
 from ..errors import ShareError
 from ..ids import prefixed
 from . import audit
@@ -78,8 +78,7 @@ async def create_link(
 
     name = normalize_name(name)
     expires = datetime.now(UTC) + _parse_ttl(ttl)
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         art = await conn.fetchrow(
             """
             SELECT id, name, title FROM artifact
@@ -235,8 +234,7 @@ async def issue_recipient_session(link_id: str, expires_at, ip: str | None) -> t
     lifetime = datetime.now(UTC) + timedelta(hours=24)
     if expires_at and expires_at < lifetime:
         lifetime = expires_at
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         await conn.execute(
             """
             INSERT INTO recipient_session (id, share_link_id, token_hash, expires_at)
@@ -250,37 +248,30 @@ async def issue_recipient_session(link_id: str, expires_at, ip: str | None) -> t
     return sid, f"{sid}.{_mac(sid)}"
 
 
-async def recipient_session_ok(session_id: str, link_id: str) -> bool:
-    from datetime import UTC, datetime
-
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow(
-            """
-            SELECT id FROM recipient_session
-            WHERE id = $1 AND share_link_id = $2
-              AND revoked_at IS NULL AND expires_at > $3
-            """,
-            session_id,
-            link_id,
-            datetime.now(UTC),
-        )
+async def recipient_session_ok(conn, session_id: str, link_id: str) -> bool:
+    row = await conn.fetchrow(
+        """
+        SELECT id FROM recipient_session
+        WHERE id = $1 AND share_link_id = $2
+          AND revoked_at IS NULL AND expires_at > $3
+        """,
+        session_id,
+        link_id,
+        datetime.now(UTC),
+    )
     return row is not None
 
 
-async def resolve_token(token: str):
+async def resolve_token(conn, token: str):
     digest = hashlib.sha256(token.encode()).digest()
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow(
-            """
-            SELECT sl.*, a.user_id AS artifact_user_id, a.trashed_at, a.deleted_at,
-                   a.ttl_expires_at, a.live_version_id, a.entry_path, a.csp, a.allow_framing,
-                   a.name AS artifact_name, a.id AS artifact_pk
-            FROM share_link sl
-            JOIN artifact a ON a.id = sl.artifact_id
-            WHERE sl.token_hash = $1
-            """,
-            digest,
-        )
-    return row
+    return await conn.fetchrow(
+        """
+        SELECT sl.*, a.user_id AS artifact_user_id, a.trashed_at, a.deleted_at,
+               a.ttl_expires_at, a.live_version_id, a.entry_path, a.csp, a.allow_framing,
+               a.name AS artifact_name, a.id AS artifact_pk
+        FROM share_link sl
+        JOIN artifact a ON a.id = sl.artifact_id
+        WHERE sl.token_hash = $1
+        """,
+        digest,
+    )

@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 
 from ..auth import Actor
-from ..db import get_pool
+from ..db import acquire_connection
 from ..errors import ShareError
 from ..ids import new_api_token_secret, prefixed
 from . import audit
@@ -20,8 +20,7 @@ ALLOWED_SCOPES = {
 
 
 async def list_tokens(actor: Actor) -> dict:
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         rows = await conn.fetch(
             """
             SELECT id, name, display_prefix, scopes, created_at, last_used_at, expires_at
@@ -67,8 +66,7 @@ async def create_token(actor: Actor, name: str, scopes: list[str], request_ip: s
         )
     secret = new_api_token_secret()
     token_id = prefixed("shr")
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         await conn.execute(
             """
             INSERT INTO api_token (id, user_id, name, display_prefix, token_hash, scopes)
@@ -102,8 +100,7 @@ async def create_token(actor: Actor, name: str, scopes: list[str], request_ip: s
 
 
 async def revoke_token(actor: Actor, token_id: str, request_ip: str | None) -> None:
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         row = await conn.fetchrow(
             """
             SELECT id FROM api_token

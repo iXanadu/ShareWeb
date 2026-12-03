@@ -10,7 +10,7 @@ from fastapi import Request
 
 from ..auth import Actor
 from ..config import get_settings
-from ..db import get_pool
+from ..db import PoolAcquireTimeoutError, acquire_connection
 from ..errors import not_found_response
 from ..paths import RESERVED_FIRST_SEGMENTS
 from .store import blob_abs, blob_relpath
@@ -128,19 +128,20 @@ async def authorize_request(request: Request):
 
             found = await _lookup_session(cookie)
             actor = found or Actor()
+        except PoolAcquireTimeoutError:
+            raise
         except Exception:
             actor = Actor()
 
     parts = [p for p in path.split("/") if p]
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         now = datetime.now(UTC)
         if parts and parts[0] == "s":
             if len(parts) < 2:
                 return None
             from .sharing import resolve_token
 
-            row = await resolve_token(parts[1])
+            row = await resolve_token(conn, parts[1])
             if (
                 row is None
                 or row["revoked_at"] is not None
@@ -154,7 +155,7 @@ async def authorize_request(request: Request):
 
                 cookie = request.cookies.get(cookie_name(parts[1]))
                 sid = parse_recipient_cookie(cookie or "")
-                if not sid or not await recipient_session_ok(sid, row["id"]):
+                if not sid or not await recipient_session_ok(conn, sid, row["id"]):
                     return PasswordRequired(token=parts[1])
             actor = Actor(
                 is_recipient=True,

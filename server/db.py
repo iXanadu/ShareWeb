@@ -1,5 +1,6 @@
 """Database pool and schema migrations via asyncpg."""
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import asyncpg
@@ -10,7 +11,12 @@ from .config import get_settings
 logger = structlog.get_logger()
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
+POOL_ACQUIRE_TIMEOUT = 5.0  # seconds
 _pool: asyncpg.Pool | None = None
+
+
+class PoolAcquireTimeoutError(TimeoutError):
+    """A connection could not be acquired within the pool wait limit."""
 
 
 async def get_migration_revision(conn: asyncpg.Connection) -> str | None:
@@ -99,6 +105,20 @@ async def get_pool() -> asyncpg.Pool:
     if _pool is None:
         raise RuntimeError("Database pool not initialized — call init_pool() first")
     return _pool
+
+
+@asynccontextmanager
+async def acquire_connection():
+    """Borrow a connection and distinguish acquisition timeouts from query timeouts."""
+    pool = await get_pool()
+    try:
+        conn = await pool.acquire(timeout=POOL_ACQUIRE_TIMEOUT)
+    except TimeoutError as exc:
+        raise PoolAcquireTimeoutError("Timed out waiting for a database connection.") from exc
+    try:
+        yield conn
+    finally:
+        await pool.release(conn)
 
 
 async def close_pool() -> None:

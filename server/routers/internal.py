@@ -7,7 +7,7 @@ from fastapi import APIRouter, Request, Response
 
 from .. import __version__
 from ..config import get_settings
-from ..db import get_migration_revision, get_pool
+from ..db import acquire_connection, get_migration_revision
 
 logger = structlog.get_logger()
 
@@ -46,8 +46,7 @@ async def internal_ready(request: Request, response: Response) -> dict:
     checks: dict[str, str] = {}
 
     try:
-        pool = await get_pool()
-        async with pool.acquire() as conn:
+        async with acquire_connection() as conn:
             revision = await get_migration_revision(conn)
             if revision == EXPECTED_MIGRATION:
                 checks["postgres"] = "ok"
@@ -87,6 +86,7 @@ async def internal_ready(request: Request, response: Response) -> dict:
     all_ok = all(v == "ok" for v in checks.values())
     if not all_ok:
         response.status_code = 503
+        response.headers["Cache-Control"] = "no-store"
     return {
         "status": "ok" if all_ok else "degraded",
         "version": __version__,

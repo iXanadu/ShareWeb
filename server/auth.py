@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from fastapi import Request
 
 from .config import get_settings
-from .db import get_pool
+from .db import acquire_connection
 from .errors import ShareError
 
 AGENT_SCOPES = ("artifacts:read", "artifacts:write")
@@ -48,8 +48,7 @@ async def _lookup_token(secret: str) -> Actor | None:
     if not secret.startswith("shr_"):
         return None
     digest = _sha256(secret)
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         row = await conn.fetchrow(
             """
             SELECT t.id, t.user_id, t.name, t.scopes, t.revoked_at, t.expires_at,
@@ -82,8 +81,7 @@ async def _lookup_token(secret: str) -> Actor | None:
 
 async def _lookup_session(secret: str) -> Actor | None:
     digest = _sha256(secret)
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async with acquire_connection() as conn:
         row = await conn.fetchrow(
             """
             SELECT s.id, s.user_id, s.purpose, s.revoked_at, s.expires_at,

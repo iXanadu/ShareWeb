@@ -7,8 +7,8 @@ from fastapi import FastAPI
 
 from . import __version__
 from .config import get_settings
-from .db import close_pool, init_pool
-from .errors import RequestIdMiddleware, ShareError, share_error_handler
+from .db import PoolAcquireTimeoutError, close_pool, init_pool
+from .errors import RequestIdMiddleware, ShareError, pool_timeout_handler, share_error_handler
 from .logging import setup_logging
 from .routers import api, auth_routes, dashboard, health, internal, marketing, mcp, serve, v1
 
@@ -32,6 +32,7 @@ app = FastAPI(
 )
 app.add_middleware(RequestIdMiddleware)
 app.add_exception_handler(ShareError, share_error_handler)
+app.add_exception_handler(PoolAcquireTimeoutError, pool_timeout_handler)
 
 app.include_router(health.router)
 app.include_router(internal.router)

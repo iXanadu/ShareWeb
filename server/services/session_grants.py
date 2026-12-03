@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
 from ..auth import public_base_url
-from ..db import get_pool
+from ..db import acquire_connection
 from ..errors import ShareError
 from ..ids import new_session_secret, prefixed
 from . import audit
@@ -22,8 +22,7 @@ async def create(email: str, minutes: int) -> dict:
     if not 1 <= minutes <= 60:
         raise ValueError("minutes must be between 1 and 60")
 
-    pool = await get_pool()
-    async with pool.acquire() as conn, conn.transaction():
+    async with acquire_connection() as conn, conn.transaction():
         user = await conn.fetchrow(
             "SELECT id, email FROM app_user WHERE email = $1 AND disabled_at IS NULL",
             email.strip(),
@@ -76,8 +75,7 @@ async def redeem(secret: str, request_ip: str | None, user_agent: str | None) ->
     if not secret:
         raise ShareError(404, "invalid_or_expired_grant", "That session link is invalid or expired.")
 
-    pool = await get_pool()
-    async with pool.acquire() as conn, conn.transaction():
+    async with acquire_connection() as conn, conn.transaction():
         grant = await conn.fetchrow(
             """
             SELECT sg.id, sg.user_id, sg.expires_at, u.handle
