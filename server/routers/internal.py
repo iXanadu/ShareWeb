@@ -8,6 +8,7 @@ from fastapi import APIRouter, Request, Response
 from .. import __version__
 from ..config import get_settings
 from ..db import acquire_connection, get_migration_revision
+from ..errors import not_found_response
 
 logger = structlog.get_logger()
 
@@ -24,6 +25,9 @@ def _is_loopback(client_host: str | None) -> bool:
 
 @router.api_route("/authorize", methods=["GET", "HEAD"])
 async def internal_authorize(request: Request) -> Response:
+    if not _is_loopback(request.client.host if request.client else None):
+        return not_found_response()
+
     from ..services.authorize import internal_authorize as _authorize
 
     return await _authorize(request)

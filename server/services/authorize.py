@@ -290,7 +290,7 @@ async def authorize_request(request: Request):
 
 async def internal_authorize(request: Request):
     result = await authorize_request(request)
-    if result is None:
+    if result is None or isinstance(result, PasswordRequired):
         return not_found_response()
     from fastapi import Response
 
