@@ -12,7 +12,10 @@ Status: OPEN / IN-PROGRESS / FIXED / WONTFIX. Root = where born. Found = where s
 
 ## BLOCKING
 
-_(none)_
+- **SW-12** IN-PROGRESS. `authorize_request` holds a pool connection while `resolve_token` and
+  `recipient_session_ok` each acquire another; the pool is max 10 with no acquire timeout, so 10+
+  parallel `/s/` requests deadlock it. Took share.c52.com down twice on 2026-12-03. Order:
+  engram `order/SW-12` (scope=project). Root: Part 7 sharing. Found: 2026-12-03.
 
 ## NEEDS-DECISION
 
@@ -33,8 +36,10 @@ _(none)_
 - **SW-6** Dashboard API `05a-dashboard-api.md` not written. Root: PLUMBING-AUDIT §2. Found: spec.
 - **SW-8** Mail/SMTP is empty. Notices (new share link, expiry, new token) are specified, not
   wired. Root: §15. Found: huddle 2026-08-26.
-- **SW-9** `share_user` GitHub deploy key on WebOne cannot `git fetch` (`Permission denied
-  (publickey)`). Pulls work as `ixanadu` (in `share_user` group). Root: prod ops. Found: 2026-08-28.
+
+- **SW-13** Prod names only dbone (`SHARE_DB_HOST=postgres.o6.org`), so Share does not follow a
+  failover to the standby. Needs a two-host DSN with `target_session_attrs=read-write` in
+  `server/config.py`, plus the prod `.env` change. Root: §2.4. Found: admin@macmini 2026-11-30.
 
 ## BLOCKED-EXTERNAL
 
